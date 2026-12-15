@@ -189,10 +189,12 @@ Two workflows live in `.github/workflows/`:
   tool binaries for **Windows x64** (`x86_64-pc-windows-msvc`, `windows-latest`)
   and **Windows ARM64** (`aarch64-pc-windows-msvc`, `windows-11-arm`).
 * `release.yml` — on a `v*` tag push it builds both architectures, packages
-  `wash-windows-x64.zip` and `wash-windows-arm64.zip` (each containing
-  `wash.exe`, the 24 standalone tools, README and docs) with SHA-256
-  checksums, uploads them as workflow artifacts, and publishes them to the
-  matching GitHub Release using `GITHUB_TOKEN`.
+  portable archives `wash-windows-x64.zip` / `wash-windows-arm64.zip` (each
+  containing `wash.exe`, the 24 standalone tools, README and docs) with
+  SHA-256 checksums, then builds per-user NSIS installers
+  `wash-windows-x64-setup.exe` / `wash-windows-arm64-setup.exe` from
+  `packaging/installer.nsi`, and publishes all archives, installers and
+  checksums to the matching GitHub Release using `GITHUB_TOKEN`.
 
 To cut a release:
 
