@@ -110,8 +110,10 @@ respect to `ToolContext`; standalone binaries and (for tools in the
 
 ## Frontend (`wash-ui`)
 
-* Built on GPUI 0.3 (pre-1.0 API). Painting goes through `gpui::canvas`;
-  only dirty rows are repainted.
+* Built on GPUI 0.3 (pre-1.0 API). Painting goes through `gpui::canvas`.
+  GPUI rebuilds the scene every frame, so all visible rows are repainted on
+  every frame; the VT layer still tracks dirty rows for frontends that can
+  retain output.
 * Selection supports click-drag within the visible viewport; copy/paste use
   `Cmd+C`/`Cmd+V` on macOS and `Ctrl+Shift+C`/`Ctrl+Shift+V` elsewhere.
   No mouse reporting to applications yet (the VT layer can encode it).

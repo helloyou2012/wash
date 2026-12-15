@@ -150,15 +150,16 @@ Environment variables:
   scroll regions, deferred wrap, insert mode, charsets/DEC line drawing,
   alternate screen, bounded scrollback ring, OSC 0/2/7/8/52, DA/DSR/CPR
   responses, DEC private modes.
-* **Precise dirty-row tracking** so the renderer repaints only changed rows.
+* **Precise dirty-row tracking** (`Dirty { full, rows }`) consumed by the renderer and available to any frontend; the GPUI canvas repaints all visible rows each frame because GPUI does not retain canvas output between frames.
 * Robust against arbitrary/truncated input; payloads are length-capped.
 
 ### 5. GPUI frontend (`wash-ui`)
 
 * `TerminalView` owns the `Terminal` and `PtySession`, paints through
   `gpui::canvas` (background quads merged per run, text shaped in monospace
-  runs, wide cells painted individually, decorations and cursor as quads) and
-  only repaints dirty rows.
+  runs, wide cells painted individually, decorations and cursor as quads).
+  Every visible row is repainted each frame because GPUI rebuilds the scene
+  from scratch rather than retaining previous canvas output.
 * Keyboard input is mapped to terminal bytes via `wash_vt::encode_key`
   (application cursor keys, Ctrl/Alt combos, function keys), clipboard
   copy/paste via selection and `encode_paste` (bracketed paste),

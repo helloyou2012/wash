@@ -44,7 +44,7 @@ use windows_sys::Win32::System::Threading::{
     InitializeProcThreadAttributeList, TerminateProcess, UpdateProcThreadAttribute,
     WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
     LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-    STARTUPINFOEXW, STARTUPINFOW,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
 use crate::config::PtyConfig;
@@ -639,6 +639,9 @@ fn spawn_child(config: &PtyConfig, hpc: &HpcCell) -> Result<(RawHandle, u32), Pt
     // SAFETY: plain C structs, zero-initialized as required by the API.
     let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     si.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+    // Keep the child from inheriting the parent's standard handles (and
+    // console); the ConPTY attribute supplies its own console handles.
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.lpAttributeList = attr_list.list;
 
     // SAFETY: plain C struct, zero-initialized.

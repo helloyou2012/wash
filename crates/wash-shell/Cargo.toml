@@ -11,6 +11,7 @@ wash-uucore = { workspace = true }
 libc = { workspace = true }
 regex = { workspace = true }
 
+
 # Optional tool crates used by the `inprocess-tools` builtin bridge.
 wash-tool-cat = { path = "../tools/cat", optional = true }
 wash-tool-cp = { path = "../tools/cp", optional = true }
@@ -32,6 +33,9 @@ wash-tool-tail = { path = "../tools/tail", optional = true }
 wash-tool-env = { path = "../tools/env", optional = true }
 wash-tool-which = { path = "../tools/which", optional = true }
 wash-tool-sleep = { path = "../tools/sleep", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

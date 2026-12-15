@@ -176,7 +176,11 @@ impl InTarget {
                 {
                     unsafe { libc::isatty(0) == 1 }
                 }
-                #[cfg(not(unix))]
+                #[cfg(windows)]
+                {
+                    handle_is_console(windows_sys::Win32::System::Console::STD_INPUT_HANDLE)
+                }
+                #[cfg(not(any(unix, windows)))]
                 {
                     false
                 }
@@ -302,7 +306,11 @@ impl OutTarget {
                 {
                     unsafe { libc::isatty(1) == 1 }
                 }
-                #[cfg(not(unix))]
+                #[cfg(windows)]
+                {
+                    handle_is_console(windows_sys::Win32::System::Console::STD_OUTPUT_HANDLE)
+                }
+                #[cfg(not(any(unix, windows)))]
                 {
                     false
                 }
@@ -312,13 +320,35 @@ impl OutTarget {
                 {
                     unsafe { libc::isatty(2) == 1 }
                 }
-                #[cfg(not(unix))]
+                #[cfg(windows)]
+                {
+                    handle_is_console(windows_sys::Win32::System::Console::STD_ERROR_HANDLE)
+                }
+                #[cfg(not(any(unix, windows)))]
                 {
                     false
                 }
             }
             _ => false,
         }
+    }
+}
+
+/// Whether the given standard handle refers to a real console (ConPTY or a
+/// classic console window) rather than a pipe or file.
+#[cfg(windows)]
+fn handle_is_console(std_id: u32) -> bool {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle};
+    // SAFETY: GetStdHandle has no preconditions; GetConsoleMode reads/writes
+    // only the local `mode` out parameter.
+    unsafe {
+        let handle = GetStdHandle(std_id);
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut mode: u32 = 0;
+        GetConsoleMode(handle, &mut mode) != 0
     }
 }
 

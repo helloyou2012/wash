@@ -4956,6 +4956,7 @@ dependencies = [
  "wash-tool-wc",
  "wash-tool-which",
  "wash-uucore",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -229,7 +229,9 @@ GPUI 0.3 (pre-1.0) is used through `gpui_platform::application()`.
 * The view (`TerminalView`) owns a `wash_vt::Terminal`, the `PtySession`, its
   event subscription, focus handle, geometry and selection state.
 * **Painting** goes through `gpui::canvas`: the paint closure borrows the
-  entity, walks only the dirty rows (or all rows after `Dirty.full`), draws
+  entity, walks every visible row (GPUI rebuilds the painted scene each frame
+  and does not retain canvas output from earlier frames; the terminal's dirty
+  tracker is still drained so it cannot grow without bound), draws
   background quads per background run, then shapes and paints foreground text
   runs in a monospace font. Wide cells are painted individually at their cell
   origin so the 2-column advance is honoured regardless of fallback-font

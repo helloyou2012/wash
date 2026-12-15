@@ -589,19 +589,14 @@ impl TerminalView {
             self.applied_title = self.title.clone();
         }
 
-        let dirty = self.terminal.take_dirty();
-        let full = dirty.full || self.needs_full_redraw;
+        // GPUI rebuilds the painted scene every frame and does not retain
+        // canvas output from earlier frames, so every visible row must be
+        // painted on every frame. Still clear the terminal's dirty tracking
+        // so it does not grow without bound.
+        let _ = self.terminal.take_dirty();
         self.needs_full_redraw = false;
-        if full {
-            for row in 0..rows {
-                self.paint_row(row, origin, window, cx);
-            }
-        } else {
-            for &row in &dirty.rows {
-                if row < rows {
-                    self.paint_row(row, origin, window, cx);
-                }
-            }
+        for row in 0..rows {
+            self.paint_row(row, origin, window, cx);
         }
 
         if let Some(err) = self.spawn_error.clone() {
