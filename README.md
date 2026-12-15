@@ -169,9 +169,13 @@ Environment variables:
   selection exists (otherwise it is sent to the PTY as the interrupt), `Ctrl+V`
   or a right click pastes through `encode_paste` (bracketed-paste aware);
   `Ctrl+Shift+C` / `Ctrl+Shift+V` also work. macOS uses `Cmd+C`/`Cmd+V`.
-* On Windows the UI build uses the GUI subsystem, so launching `wash` opens no
-  console window; CLI flags (`--shell`, `-c`, scripts, `--help`) attach to the
-  parent console (or allocate one) and work normally from cmd/PowerShell.
+* On Windows the binary is a console-subsystem executable. Launching the UI
+  calls `FreeConsole` first, so the console window created by Explorer closes
+  (or the process simply detaches when started from PowerShell/cmd without
+  closing the parent terminal). CLI invocations keep the console; a ConPTY
+  child detects its pseudoconsole through `GetConsoleMode` on its standard
+  handles instead of `GetConsoleWindow` (which is NULL under ConPTY) and never
+  allocates a second console window.
 * **Wake model**: the PTY reader's waker sends on an async channel; a
   foreground task drains all pending events, feeds the terminal, answers
   terminal queries and calls `cx.notify()`. Typing does not force a repaint

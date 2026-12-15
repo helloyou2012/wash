@@ -1,4 +1,3 @@
-#![cfg_attr(all(windows, feature = "ui"), windows_subsystem = "windows")]
 //! `wash` entry point.
 //!
 //! * `wash` starts the GPUI terminal UI with the bundled shell inside a PTY.
@@ -66,11 +65,25 @@ fn main() -> ExitCode {
 }
 
 
-/// In UI builds the binary uses the Windows GUI subsystem so that launching
-/// `wash` does not open a console window. CLI invocations (`--shell`, `-c`,
-/// script files, `--help`, ...) call this first to attach to the parent
-/// terminal's console (or allocate one when started from Explorer) and make
-/// sure Rust's standard streams point at the console.
+/// The UI entry point releases any console the console-subsystem binary was
+/// given (double-click → its own console window closes; launched from a
+/// terminal → detaches without closing the terminal) so only the GPUI window
+/// remains.
+#[cfg(all(windows, feature = "ui"))]
+fn release_console_for_ui() {
+    // SAFETY: FreeConsole has no preconditions and failures are harmless.
+    unsafe {
+        windows_sys::Win32::System::Console::FreeConsole();
+    }
+}
+
+#[cfg(not(all(windows, feature = "ui")))]
+fn release_console_for_ui() {}
+
+/// CLI invocations (`--shell`, `-c`, script files, `--help`, ...) call this
+/// first to make sure the process is attached to the parent terminal's
+/// console (or a new one when started without a console) and that Rust's
+/// standard streams point at the console.
 #[cfg(all(windows, feature = "ui"))]
 fn ensure_console() {
     use std::ffi::OsStr;
@@ -82,8 +95,8 @@ fn ensure_console() {
         CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     use windows_sys::Win32::System::Console::{
-        AllocConsole, AttachConsole, GetConsoleWindow, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS,
-        STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        AllocConsole, AttachConsole, GetConsoleMode, GetConsoleWindow, GetStdHandle, SetStdHandle,
+        ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
     };
 
     unsafe fn fix_handle(std_id: u32, name: &str) {
@@ -109,7 +122,20 @@ fn ensure_console() {
     // SAFETY: plain Win32 console/file calls with valid pointers; failures are
     // tolerated (the shell still works with redirected/absent streams).
     unsafe {
-        if GetConsoleWindow().is_null() && AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+        // GetConsoleWindow() returns NULL inside a ConPTY pseudoconsole, so it
+        // cannot be used to detect an already-attached console: doing so would
+        // make a ConPTY child call AllocConsole() and pop up its own console
+        // window. Check the standard handles with GetConsoleMode instead.
+        let mut mode: u32 = 0;
+        let stdout = GetStdHandle(STD_OUTPUT_HANDLE);
+        let stdin = GetStdHandle(STD_INPUT_HANDLE);
+        let attached = (!stdout.is_null()
+            && stdout != INVALID_HANDLE_VALUE
+            && GetConsoleMode(stdout, &mut mode) != 0)
+            || (!stdin.is_null()
+                && stdin != INVALID_HANDLE_VALUE
+                && GetConsoleMode(stdin, &mut mode) != 0);
+        if !attached && GetConsoleWindow().is_null() && AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
             AllocConsole();
         }
         fix_handle(STD_OUTPUT_HANDLE, "CONOUT$");
@@ -128,6 +154,7 @@ fn exit_code(code: i32) -> ExitCode {
 fn launch_ui(extra: &[OsString]) -> ExitCode {
     #[cfg(feature = "ui")]
     {
+        release_console_for_ui();
         let mut options = wash_ui::LaunchOptions::default();
         options.cwd = std::env::current_dir().ok();
 
