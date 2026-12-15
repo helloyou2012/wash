@@ -6,14 +6,13 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, fill, font, point, px, size, Bounds, ClickEvent, ClipboardItem, Context, FocusHandle,
-    Font, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Render, ScrollDelta, ScrollEvent, SharedString, TextAlign, TextRun, Window,
+    canvas, div, fill, font, point, px, size, Bounds, ClipboardItem, Context, FocusHandle, Font,
+    Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render,
+    ScrollDelta, ScrollEvent, SharedString, TextAlign, TextRun, Window,
 };
 use wash_pty::{PtyConfig, PtyEvent, PtySession};
 use wash_vt::{
-    encode_key, encode_paste, Attrs, Cell, CursorShape, Key, KeyInput, Modifiers, TermEvent,
-    Terminal,
+    encode_key, encode_paste, Attrs, Cell, Key, KeyInput, Modifiers, TermEvent, Terminal,
 };
 
 use crate::theme::{cell_colors, default_font_family, Theme};
@@ -75,16 +74,7 @@ impl Render for TerminalView {
             self.focus.focus(window, cx);
         }
         let entity = cx.entity();
-        let mode_label = match self.selection_style {
-            SelectionStyle::Line => "Select: Line",
-            SelectionStyle::Block => "Select: Block",
-        };
-        let border = self.theme.selection;
-        let text = self.theme.foreground;
-        let hover_bg = self.theme.selection;
         div()
-            .flex()
-            .flex_col()
             .size_full()
             .bg(self.theme.background)
             .track_focus(&self.focus)
@@ -98,31 +88,6 @@ impl Render for TerminalView {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_end()
-                    .items_center()
-                    .w_full()
-                    .h(px(26.0))
-                    .px(px(8.0))
-                    .child(
-                        div()
-                            .id("wash-selection-mode")
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(text)
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(hover_bg))
-                            .on_click(cx.listener(Self::toggle_selection_mode))
-                            .child(SharedString::from(mode_label)),
-                    ),
-            )
-            .child(
                 canvas(
                     move |_bounds, _window, _cx| {},
                     move |bounds, _state, window, cx| {
@@ -131,8 +96,7 @@ impl Render for TerminalView {
                         });
                     },
                 )
-                .flex_1()
-                .w_full(),
+                .size_full(),
             )
     }
 }
@@ -146,28 +110,14 @@ struct Resolved {
     attrs: Attrs,
 }
 
-/// How mouse drags select text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-enum SelectionStyle {
-    /// Reading-order text selection across wrapped/wrapped lines (default).
-    #[default]
-    Line,
-    /// Rectangular (column) block selection.
-    Block,
-}
-
 /// A selection in viewport cell coordinates. Coordinates are `(col, row)`.
-///
-/// * [`SelectionStyle::Line`]: `start` is inclusive and `end` is exclusive in
-///   reading order (row first, then column); `end.0` may equal the terminal
-///   width as the boundary just past the last column of `end.1`.
-/// * [`SelectionStyle::Block`]: `start` and `end` are the inclusive top-left
-///   and bottom-right corners of the rectangle.
+/// `start` is inclusive and `end` is exclusive in reading order (row first,
+/// then column); `end.0` may equal the terminal width as the boundary just
+/// past the last column of `end.1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Selection {
     start: (usize, usize),
     end: (usize, usize),
-    block: bool,
 }
 
 /// Reading-order key for a cell: rows are major, columns are minor.
@@ -177,18 +127,12 @@ fn reading_order((col, row): (usize, usize)) -> (usize, usize) {
 
 impl Selection {
     fn contains(&self, col: usize, row: usize) -> bool {
-        if self.block {
-            let (c0, r0) = self.start;
-            let (c1, r1) = self.end;
-            row >= r0 && row <= r1 && col >= c0 && col <= c1
-        } else {
-            let key = reading_order((col, row));
-            key >= reading_order(self.start) && key < reading_order(self.end)
-        }
+        let key = reading_order((col, row));
+        key >= reading_order(self.start) && key < reading_order(self.end)
     }
 
     fn is_empty(&self) -> bool {
-        !self.block && reading_order(self.start) >= reading_order(self.end)
+        reading_order(self.start) >= reading_order(self.end)
     }
 }
 
@@ -212,7 +156,6 @@ pub struct TerminalView {
     grid_bounds: Option<Bounds<Pixels>>,
     selection: Option<Selection>,
     selection_anchor: Option<(usize, usize)>,
-    selection_style: SelectionStyle,
     selecting: bool,
     needs_full_redraw: bool,
     scroll_accum: f32,
@@ -241,7 +184,6 @@ impl TerminalView {
             grid_bounds: None,
             selection: None,
             selection_anchor: None,
-            selection_style: SelectionStyle::default(),
             selecting: false,
             needs_full_redraw: true,
             scroll_accum: 0.0,
@@ -404,50 +346,24 @@ impl TerminalView {
         self.selecting = false;
     }
 
-    /// Build the selected range from `anchor` to `target` using the current
-    /// selection style.
+    /// Build the selected range from `anchor` to `target` in reading order.
     fn selection_from_anchor(&self, anchor: (usize, usize), target: (usize, usize)) -> Selection {
         let cols = self.terminal.cols().max(1);
         let rows = self.terminal.rows().max(1);
         let clamp = |(c, r): (usize, usize)| (c.min(cols - 1), r.min(rows - 1));
         let anchor = clamp(anchor);
         let target = clamp(target);
-        match self.selection_style {
-            SelectionStyle::Line => {
-                if reading_order(target) >= reading_order(anchor) {
-                    Selection {
-                        start: anchor,
-                        end: (target.0 + 1, target.1),
-                        block: false,
-                    }
-                } else {
-                    Selection {
-                        start: target,
-                        end: (anchor.0 + 1, anchor.1),
-                        block: false,
-                    }
-                }
+        if reading_order(target) >= reading_order(anchor) {
+            Selection {
+                start: anchor,
+                end: (target.0 + 1, target.1),
             }
-            SelectionStyle::Block => Selection {
-                start: (anchor.0.min(target.0), anchor.1.min(target.1)),
-                end: (anchor.0.max(target.0), anchor.1.max(target.1)),
-                block: true,
-            },
+        } else {
+            Selection {
+                start: target,
+                end: (anchor.0 + 1, anchor.1),
+            }
         }
-    }
-
-    fn toggle_selection_mode(
-        &mut self,
-        _event: &ClickEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.selection_style = match self.selection_style {
-            SelectionStyle::Line => SelectionStyle::Block,
-            SelectionStyle::Block => SelectionStyle::Line,
-        };
-        self.clear_selection();
-        cx.notify();
     }
 
     fn selected_text(&self) -> Option<String> {
@@ -461,43 +377,26 @@ impl TerminalView {
             return None;
         }
         let mut lines = Vec::new();
-        if sel.block {
-            let first_row = sel.start.1.min(rows - 1);
-            let last_row = sel.end.1.min(rows - 1);
-            let first_col = sel.start.0.min(cols);
-            let last_col = (sel.end.0 + 1).min(cols);
-            for row in first_row..=last_row {
-                let mut line = String::new();
-                for cell in self.terminal.row(row).iter().take(last_col).skip(first_col) {
-                    if cell.is_spacer() {
-                        continue;
-                    }
-                    line.push_str(&cell.symbol);
+        let first_row = sel.start.1.min(rows - 1);
+        let last_row = sel.end.1.min(rows - 1);
+        for row in first_row..=last_row {
+            let first = if row == sel.start.1 { sel.start.0 } else { 0 }.min(cols);
+            let last = if row == sel.end.1 { sel.end.0.min(cols) } else { cols };
+            if last <= first {
+                // e.g. end boundary at column 0 of this row: nothing on it.
+                if row != sel.end.1 || sel.end.0 > 0 {
+                    lines.push(String::new());
                 }
-                lines.push(line.trim_end().to_string());
+                continue;
             }
-        } else {
-            let first_row = sel.start.1.min(rows - 1);
-            let last_row = sel.end.1.min(rows - 1);
-            for row in first_row..=last_row {
-                let first = if row == sel.start.1 { sel.start.0 } else { 0 }.min(cols);
-                let last = if row == sel.end.1 { sel.end.0.min(cols) } else { cols };
-                if last <= first {
-                    // e.g. end boundary at column 0 of this row: nothing on it.
-                    if row != sel.end.1 || sel.end.0 > 0 {
-                        lines.push(String::new());
-                    }
+            let mut line = String::new();
+            for cell in self.terminal.row(row).iter().take(last).skip(first) {
+                if cell.is_spacer() {
                     continue;
                 }
-                let mut line = String::new();
-                for cell in self.terminal.row(row).iter().take(last).skip(first) {
-                    if cell.is_spacer() {
-                        continue;
-                    }
-                    line.push_str(&cell.symbol);
-                }
-                lines.push(line.trim_end().to_string());
+                line.push_str(&cell.symbol);
             }
+            lines.push(line.trim_end().to_string());
         }
         if lines.is_empty() {
             None
@@ -842,7 +741,6 @@ impl TerminalView {
         let y = origin.y.as_f32() + row as f32 * ch;
         let focused = self.focus.is_focused(window);
         let cursor = self.terminal.cursor();
-        let cursor_style = self.terminal.cursor_style();
         let show_cursor = focused
             && self.terminal.modes().cursor_visible
             && self.terminal.scroll_offset() == 0
@@ -863,18 +761,10 @@ impl TerminalView {
         let mut resolved: Vec<Resolved> = Vec::with_capacity(cols);
         for (col, cell) in cells.iter().enumerate() {
             let mut c = cell_colors(&self.theme, cell.fg, cell.bg, cell.attrs);
-            let is_cursor = show_cursor
-                && row == cursor.y
-                && col == cursor.x
-                && cursor_style.shape == CursorShape::Block;
             if let Some(sel) = selection {
-                if sel.contains(col, row) && !is_cursor {
+                if sel.contains(col, row) {
                     c.bg = self.theme.selection;
                 }
-            }
-            if is_cursor {
-                c.bg = self.theme.cursor;
-                c.fg = self.theme.background;
             }
             let ul = match cell.ul_color {
                 wash_vt::Color::Default => c.fg,
@@ -1018,30 +908,16 @@ impl TerminalView {
             }
         }
 
-        // 4. Non-block cursor shapes.
+        // 4. Cursor: a thin vertical bar.
         if show_cursor && row == cursor.y {
             let cx_pos = origin.x.as_f32() + cursor.x as f32 * cw;
-            match cursor_style.shape {
-                CursorShape::Block => {}
-                CursorShape::Bar => {
-                    window.paint_quad(fill(
-                        Bounds {
-                            origin: point(px(cx_pos), px(y)),
-                            size: size(px(2.0), px(ch)),
-                        },
-                        self.theme.cursor,
-                    ));
-                }
-                CursorShape::Underline => {
-                    window.paint_quad(fill(
-                        Bounds {
-                            origin: point(px(cx_pos), px(y + ch - 2.0)),
-                            size: size(px(cw), px(2.0)),
-                        },
-                        self.theme.cursor,
-                    ));
-                }
-            }
+            window.paint_quad(fill(
+                Bounds {
+                    origin: point(px(cx_pos), px(y)),
+                    size: size(px(1.5), px(ch)),
+                },
+                self.theme.cursor,
+            ));
         }
     }
 

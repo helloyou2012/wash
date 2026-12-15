@@ -163,12 +163,15 @@ Environment variables:
 * Keyboard input is mapped to terminal bytes via `wash_vt::encode_key`
   (application cursor keys, Ctrl/Alt combos, function keys), wheel scrolling,
   and resize → `TIOCSWINSZ`/`ResizePseudoConsole`.
-* Mouse text selection supports **Line** (reading-order stream, default) and
-  **Block** (rectangular column) styles, switched with the `Select: Line` /
-  `Select: Block` button in the top-right corner. `Ctrl+C` copies when a
-  selection exists (otherwise it is sent to the PTY as the interrupt), `Ctrl+V`
-  or a right click pastes through `encode_paste` (bracketed-paste aware);
-  `Ctrl+Shift+C` / `Ctrl+Shift+V` also work. macOS uses `Cmd+C`/`Cmd+V`.
+* Mouse text selection is a reading-order **line selection** (rows are major,
+  columns minor, with the drag anchor tracked separately so dragging backwards
+  selects the exact rows covered). `Ctrl+C` copies when a selection exists
+  (otherwise it is sent to the PTY as the interrupt), `Ctrl+V` or a right click
+  pastes through `encode_paste` (bracketed-paste aware); `Ctrl+Shift+C` /
+  `Ctrl+Shift+V` also work. macOS uses `Cmd+C`/`Cmd+V`.
+* The cursor is drawn as a steady thin vertical bar; it never replaces the
+  foreground/background of the cell underneath, so the character under the
+  cursor stays readable and selectable.
 * On Windows the binary is a console-subsystem executable. Launching the UI
   calls `FreeConsole` first, so the console window created by Explorer closes
   (or the process simply detaches when started from PowerShell/cmd without

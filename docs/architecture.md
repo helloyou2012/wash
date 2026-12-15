@@ -238,12 +238,13 @@ GPUI 0.3 (pre-1.0) is used through `gpui_platform::application()`.
   metrics. Cursor, underline/strikethrough/overline attributes and selection
   are drawn as cell-aligned quads.
 * **Input**: `on_key_down` maps GPUI keystrokes to `wash_vt::KeyInput` and
-  writes the encoded bytes to the PTY. Mouse drags select text in **Line**
-  (reading-order, default) or **Block** (rectangular) mode, toggled with a
-  toolbar button; selections are ordered row-major so multi-row drags copy the
-  exact rows covered. `Cmd+C`/`Cmd+V` (macOS) and `Ctrl+C` (with a selection) /
-  `Ctrl+V` / right click / `Ctrl+Shift+C`/`Ctrl+Shift+V` copy and paste through
-  `encode_paste` (bracketed paste aware); `Ctrl+C` without a selection is sent
+  writes the encoded bytes to the PTY. Mouse drags select text in reading
+  order (row-major); the drag anchor is stored separately from the selection
+  range so multi-row drags in either direction copy exactly the rows covered.
+  `Cmd+C`/`Cmd+V` (macOS) and `Ctrl+C` (with a selection) / `Ctrl+V` / right
+  click / `Ctrl+Shift+C`/`Ctrl+Shift+V` copy and paste through `encode_paste`
+  (bracketed paste aware); `Ctrl+C` without a selection is sent to the PTY.
+  The cursor is painted as a thin vertical bar and never changes cell colours.
   to the PTY. Scroll wheel drives `Terminal::scroll_lines`; any key press snaps
   back to the bottom.
 * **Wake-ups**: the PTY waker sends on an async channel; a foreground task

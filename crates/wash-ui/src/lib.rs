@@ -25,7 +25,7 @@ pub fn run(options: LaunchOptions) -> Result<(), String> {
     let cols = options.cols.max(20) as f32;
     let rows = options.rows.max(5) as f32;
     let width = px(cols * 8.4 + 28.0);
-    let height = px(rows * 18.0 + 24.0 + 28.0);
+    let height = px(rows * 18.0 + 24.0);
     let title = SharedString::from(options.title.clone());
 
     gpui_platform::application().run(move |cx| {
