@@ -26,3 +26,6 @@ wash-vt = { workspace = true }
 wash-pty = { workspace = true }
 crossbeam-channel = { workspace = true }
 tempfile = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }

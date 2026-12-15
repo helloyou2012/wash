@@ -161,9 +161,17 @@ Environment variables:
   Every visible row is repainted each frame because GPUI rebuilds the scene
   from scratch rather than retaining previous canvas output.
 * Keyboard input is mapped to terminal bytes via `wash_vt::encode_key`
-  (application cursor keys, Ctrl/Alt combos, function keys), clipboard
-  copy/paste via selection and `encode_paste` (bracketed paste),
-  mouse selection, wheel scrolling, resize → `TIOCSWINSZ`/`ResizePseudoConsole`.
+  (application cursor keys, Ctrl/Alt combos, function keys), wheel scrolling,
+  and resize → `TIOCSWINSZ`/`ResizePseudoConsole`.
+* Mouse text selection supports **Line** (reading-order stream, default) and
+  **Block** (rectangular column) styles, switched with the `Select: Line` /
+  `Select: Block` button in the top-right corner. `Ctrl+C` copies when a
+  selection exists (otherwise it is sent to the PTY as the interrupt), `Ctrl+V`
+  or a right click pastes through `encode_paste` (bracketed-paste aware);
+  `Ctrl+Shift+C` / `Ctrl+Shift+V` also work. macOS uses `Cmd+C`/`Cmd+V`.
+* On Windows the UI build uses the GUI subsystem, so launching `wash` opens no
+  console window; CLI flags (`--shell`, `-c`, scripts, `--help`) attach to the
+  parent console (or allocate one) and work normally from cmd/PowerShell.
 * **Wake model**: the PTY reader's waker sends on an async channel; a
   foreground task drains all pending events, feeds the terminal, answers
   terminal queries and calls `cx.notify()`. Typing does not force a repaint

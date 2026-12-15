@@ -476,6 +476,8 @@ impl std::fmt::Debug for ShellState {
 
 impl ShellState {
     pub fn new(shell_name: &str, arg0: &str) -> Self {
+        #[cfg(windows)]
+        crate::io::enable_virtual_terminal_processing();
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let mut vars = BTreeMap::new();
         let mut options = Options::default();

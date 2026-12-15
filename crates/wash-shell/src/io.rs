@@ -352,6 +352,32 @@ fn handle_is_console(std_id: u32) -> bool {
     }
 }
 
+/// Enable virtual-terminal processing on the process's stdout/stderr console
+/// handles so ANSI escape sequences written by the shell (including the
+/// `clear` builtin) are interpreted by Windows consoles and ConPTY.
+#[cfg(windows)]
+pub(crate) fn enable_virtual_terminal_processing() {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{
+        GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for std_id in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle has no preconditions; GetConsoleMode /
+        // SetConsoleMode only access the local `mode` value and the handle.
+        unsafe {
+            let handle = GetStdHandle(std_id);
+            if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+                continue;
+            }
+            let mut mode: u32 = 0;
+            if GetConsoleMode(handle, &mut mode) != 0 {
+                let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            }
+        }
+    }
+}
+
 /// The three standard streams of a shell execution context.
 #[derive(Debug, Clone)]
 pub struct IoSet {

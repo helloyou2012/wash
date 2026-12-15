@@ -77,6 +77,7 @@ pub fn canonical_builtin_name(name: &str) -> &'static str {
         "kill" => "kill",
         "pwd" => "pwd",
         "cd" => "cd",
+        "clear" | "cls" => "clear",
         "echo" => "echo",
         "printf" => "printf",
         "test" => "test",
@@ -106,6 +107,7 @@ pub fn run_builtin(state: &mut ShellState, name: &'static str, argv: &[String]) 
     match name {
         ":" | "true" => Ok(Flow::Normal(0)),
         "false" => Ok(Flow::Normal(1)),
+        "clear" => builtin_clear(state),
         "echo" => builtin_echo(state, args),
         "printf" => builtin_printf(state, args),
         "cd" => builtin_cd(state, args),
@@ -166,6 +168,13 @@ pub fn run_builtin(state: &mut ShellState, name: &'static str, argv: &[String]) 
 // ===========================================================================
 // echo / printf
 // ===========================================================================
+
+/// `clear` / `cls`: clear the screen, erase scrollback and home the cursor.
+fn builtin_clear(state: &mut ShellState) -> ExecResult {
+    // CSI 2J (erase display) + CSI 3J (erase scrollback) + CSI H (home).
+    state.write_stdout_str("\x1b[2J\x1b[3J\x1b[H");
+    Ok(Flow::Normal(0))
+}
 
 fn builtin_echo(state: &mut ShellState, args: &[String]) -> ExecResult {
     let mut trailing_newline = true;
@@ -3779,7 +3788,7 @@ fn builtin_help(state: &mut ShellState, args: &[String]) -> ExecResult {
     if args.is_empty() {
         state.write_stdout_str(
             "GNU bash, version 5.2 (wash shell engine)\nThese shell commands are defined internally.\n\n\
-: [true] false echo printf cd pwd exit return break continue shift set shopt unset export readonly declare typeset local let eval exec source trap alias unalias type command builtin test [ read mapfile readarray getopts wait jobs kill umask dirs pushd popd history help hash times caller enable ulimit disown\n",
+: [true] false echo printf cd pwd exit return break continue shift set shopt unset export readonly declare typeset local let eval exec source trap alias unalias type command builtin test [ read mapfile readarray getopts wait jobs kill umask dirs pushd popd clear [cls] history help hash times caller enable ulimit disown\n",
         );
         return Ok(Flow::Normal(0));
     }
@@ -3805,6 +3814,7 @@ fn help_summary(name: &str) -> &'static str {
         "printf" => "formats and prints arguments",
         "cd" => "change the shell working directory",
         "pwd" => "print the current working directory",
+        "clear" => "clear the terminal screen (also available as cls)",
         "exit" => "exit the shell",
         "return" => "return from a shell function",
         "break" => "exit for, while, or until loops",

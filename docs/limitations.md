@@ -114,8 +114,11 @@ respect to `ToolContext`; standalone binaries and (for tools in the
   GPUI rebuilds the scene every frame, so all visible rows are repainted on
   every frame; the VT layer still tracks dirty rows for frontends that can
   retain output.
-* Selection supports click-drag within the visible viewport; copy/paste use
-  `Cmd+C`/`Cmd+V` on macOS and `Ctrl+Shift+C`/`Ctrl+Shift+V` elsewhere.
+* Selection supports click-drag within the visible viewport in Line
+  (reading-order, default) or Block (rectangular) style, toggled in the
+  top-right toolbar. Copy uses `Cmd+C` (macOS) or `Ctrl+C` when a selection
+  exists / `Ctrl+Shift+C`; paste uses `Cmd+V`, `Ctrl+V`, `Ctrl+Shift+V` or a
+  right click. `Ctrl+C` without a selection is sent to the PTY as usual.
   No mouse reporting to applications yet (the VT layer can encode it).
 * OSC 52 clipboard *stores* are honoured; clipboard *queries* are ignored.
 * Cursor blink is not animated (the cursor is drawn steady).

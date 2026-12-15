@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, fill, font, point, px, size, Bounds, ClipboardItem, Context, FocusHandle, Font,
-    Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render,
-    ScrollDelta, ScrollEvent, SharedString, TextAlign, TextRun, Window,
+    canvas, div, fill, font, point, px, size, Bounds, ClickEvent, ClipboardItem, Context, FocusHandle,
+    Font, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Render, ScrollDelta, ScrollEvent, SharedString, TextAlign, TextRun, Window,
 };
 use wash_pty::{PtyConfig, PtyEvent, PtySession};
 use wash_vt::{
@@ -75,17 +75,53 @@ impl Render for TerminalView {
             self.focus.focus(window, cx);
         }
         let entity = cx.entity();
+        let mode_label = match self.selection_style {
+            SelectionStyle::Line => "Select: Line",
+            SelectionStyle::Block => "Select: Block",
+        };
+        let border = self.theme.selection;
+        let text = self.theme.foreground;
+        let hover_bg = self.theme.selection;
         div()
+            .flex()
+            .flex_col()
             .size_full()
             .bg(self.theme.background)
             .track_focus(&self.focus)
+            .key_context("Terminal")
             .cursor(gpui::CursorStyle::IBeam)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(Self::on_scroll))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .items_center()
+                    .w_full()
+                    .h(px(26.0))
+                    .px(px(8.0))
+                    .child(
+                        div()
+                            .id("wash-selection-mode")
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(border)
+                            .text_xs()
+                            .text_color(text)
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(hover_bg))
+                            .on_click(cx.listener(Self::toggle_selection_mode))
+                            .child(SharedString::from(mode_label)),
+                    ),
+            )
             .child(
                 canvas(
                     move |_bounds, _window, _cx| {},
@@ -95,7 +131,8 @@ impl Render for TerminalView {
                         });
                     },
                 )
-                .size_full(),
+                .flex_1()
+                .w_full(),
             )
     }
 }
@@ -109,25 +146,49 @@ struct Resolved {
     attrs: Attrs,
 }
 
-/// A selection in viewport cell coordinates. `start` is inclusive, `end` is
-/// exclusive; `start <= end` in reading order.
+/// How mouse drags select text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum SelectionStyle {
+    /// Reading-order text selection across wrapped/wrapped lines (default).
+    #[default]
+    Line,
+    /// Rectangular (column) block selection.
+    Block,
+}
+
+/// A selection in viewport cell coordinates. Coordinates are `(col, row)`.
+///
+/// * [`SelectionStyle::Line`]: `start` is inclusive and `end` is exclusive in
+///   reading order (row first, then column); `end.0` may equal the terminal
+///   width as the boundary just past the last column of `end.1`.
+/// * [`SelectionStyle::Block`]: `start` and `end` are the inclusive top-left
+///   and bottom-right corners of the rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Selection {
     start: (usize, usize),
     end: (usize, usize),
+    block: bool,
+}
+
+/// Reading-order key for a cell: rows are major, columns are minor.
+fn reading_order((col, row): (usize, usize)) -> (usize, usize) {
+    (row, col)
 }
 
 impl Selection {
-    fn normalized(mut a: (usize, usize), mut b: (usize, usize)) -> Self {
-        if a > b {
-            std::mem::swap(&mut a, &mut b);
+    fn contains(&self, col: usize, row: usize) -> bool {
+        if self.block {
+            let (c0, r0) = self.start;
+            let (c1, r1) = self.end;
+            row >= r0 && row <= r1 && col >= c0 && col <= c1
+        } else {
+            let key = reading_order((col, row));
+            key >= reading_order(self.start) && key < reading_order(self.end)
         }
-        Self { start: a, end: b }
     }
 
-    fn contains(&self, col: usize, row: usize) -> bool {
-        let p = (col, row);
-        p >= self.start && p < self.end
+    fn is_empty(&self) -> bool {
+        !self.block && reading_order(self.start) >= reading_order(self.end)
     }
 }
 
@@ -150,6 +211,8 @@ pub struct TerminalView {
     metrics_ready: bool,
     grid_bounds: Option<Bounds<Pixels>>,
     selection: Option<Selection>,
+    selection_anchor: Option<(usize, usize)>,
+    selection_style: SelectionStyle,
     selecting: bool,
     needs_full_redraw: bool,
     scroll_accum: f32,
@@ -177,6 +240,8 @@ impl TerminalView {
             metrics_ready: false,
             grid_bounds: None,
             selection: None,
+            selection_anchor: None,
+            selection_style: SelectionStyle::default(),
             selecting: false,
             needs_full_redraw: true,
             scroll_accum: 0.0,
@@ -191,7 +256,7 @@ impl TerminalView {
     fn start_session(&mut self, cx: &mut Context<Self>) {
         self.exited = None;
         self.spawn_error = None;
-        self.selection = None;
+        self.clear_selection();
         self.needs_full_redraw = true;
         self.terminal = Terminal::new(self.terminal.cols(), self.terminal.rows());
 
@@ -273,7 +338,7 @@ impl TerminalView {
         }
         if exited {
             // Give the exit notice a fresh cursor and clear transient state.
-            self.selection = None;
+            self.clear_selection();
             cx.notify();
         }
     }
@@ -333,30 +398,136 @@ impl TerminalView {
         Some((col, row))
     }
 
+    fn clear_selection(&mut self) {
+        self.selection = None;
+        self.selection_anchor = None;
+        self.selecting = false;
+    }
+
+    /// Build the selected range from `anchor` to `target` using the current
+    /// selection style.
+    fn selection_from_anchor(&self, anchor: (usize, usize), target: (usize, usize)) -> Selection {
+        let cols = self.terminal.cols().max(1);
+        let rows = self.terminal.rows().max(1);
+        let clamp = |(c, r): (usize, usize)| (c.min(cols - 1), r.min(rows - 1));
+        let anchor = clamp(anchor);
+        let target = clamp(target);
+        match self.selection_style {
+            SelectionStyle::Line => {
+                if reading_order(target) >= reading_order(anchor) {
+                    Selection {
+                        start: anchor,
+                        end: (target.0 + 1, target.1),
+                        block: false,
+                    }
+                } else {
+                    Selection {
+                        start: target,
+                        end: (anchor.0 + 1, anchor.1),
+                        block: false,
+                    }
+                }
+            }
+            SelectionStyle::Block => Selection {
+                start: (anchor.0.min(target.0), anchor.1.min(target.1)),
+                end: (anchor.0.max(target.0), anchor.1.max(target.1)),
+                block: true,
+            },
+        }
+    }
+
+    fn toggle_selection_mode(
+        &mut self,
+        _event: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selection_style = match self.selection_style {
+            SelectionStyle::Line => SelectionStyle::Block,
+            SelectionStyle::Block => SelectionStyle::Line,
+        };
+        self.clear_selection();
+        cx.notify();
+    }
+
     fn selected_text(&self) -> Option<String> {
         let sel = self.selection?;
-        if sel.start == sel.end {
+        if sel.is_empty() {
             return None;
         }
         let cols = self.terminal.cols();
         let rows = self.terminal.rows();
+        if cols == 0 || rows == 0 {
+            return None;
+        }
         let mut lines = Vec::new();
-        for row in sel.start.1..=sel.end.1.min(rows.saturating_sub(1)) {
-            if row >= rows {
-                break;
+        if sel.block {
+            let first_row = sel.start.1.min(rows - 1);
+            let last_row = sel.end.1.min(rows - 1);
+            let first_col = sel.start.0.min(cols);
+            let last_col = (sel.end.0 + 1).min(cols);
+            for row in first_row..=last_row {
+                let mut line = String::new();
+                for cell in self.terminal.row(row).iter().take(last_col).skip(first_col) {
+                    if cell.is_spacer() {
+                        continue;
+                    }
+                    line.push_str(&cell.symbol);
+                }
+                lines.push(line.trim_end().to_string());
             }
-            let first = if row == sel.start.1 { sel.start.0 } else { 0 };
-            let last = if row == sel.end.1 { sel.end.0.min(cols) } else { cols };
-            let mut line = String::new();
-            for cell in self.terminal.row(row).iter().take(last).skip(first) {
-                if cell.is_spacer() {
+        } else {
+            let first_row = sel.start.1.min(rows - 1);
+            let last_row = sel.end.1.min(rows - 1);
+            for row in first_row..=last_row {
+                let first = if row == sel.start.1 { sel.start.0 } else { 0 }.min(cols);
+                let last = if row == sel.end.1 { sel.end.0.min(cols) } else { cols };
+                if last <= first {
+                    // e.g. end boundary at column 0 of this row: nothing on it.
+                    if row != sel.end.1 || sel.end.0 > 0 {
+                        lines.push(String::new());
+                    }
                     continue;
                 }
-                line.push_str(&cell.symbol);
+                let mut line = String::new();
+                for cell in self.terminal.row(row).iter().take(last).skip(first) {
+                    if cell.is_spacer() {
+                        continue;
+                    }
+                    line.push_str(&cell.symbol);
+                }
+                lines.push(line.trim_end().to_string());
             }
-            lines.push(line.trim_end().to_string());
         }
-        Some(lines.join("\n"))
+        if lines.is_empty() {
+            None
+        } else {
+            Some(lines.join("\n"))
+        }
+    }
+
+    fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.selected_text() {
+            if !text.is_empty() {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+        }
+    }
+
+    fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+        if let Some(item) = cx.read_from_clipboard() {
+            if let Some(text) = item.text() {
+                if text.is_empty() {
+                    return;
+                }
+                let bracketed = self.terminal.modes().bracketed_paste;
+                let bytes = encode_paste(&text, bracketed);
+                self.scroll_to_bottom();
+                self.clear_selection();
+                self.write_pty(&bytes);
+                cx.notify();
+            }
+        }
     }
 
     // ----- input handlers -------------------------------------------------
@@ -374,45 +545,57 @@ impl TerminalView {
         let mods = keystroke.modifiers;
         let key_name = keystroke.key.as_str();
 
-        // Platform clipboard shortcuts must not be sent to the PTY.
+        // Clipboard shortcuts. On macOS Cmd+C / Cmd+V are never sent to the
+        // PTY. On Windows/Linux Ctrl+Shift+C / Ctrl+Shift+V are the explicit
+        // copy/paste chords, and Ctrl+V pastes as well; plain Ctrl+C copies
+        // when there is a selection and otherwise falls through to the PTY as
+        // the interrupt character.
         #[cfg(target_os = "macos")]
-        let command_shortcut = mods.platform && !mods.control;
-        #[cfg(not(target_os = "macos"))]
-        let command_shortcut = mods.control && mods.shift;
-        #[cfg(target_os = "macos")]
-        let primary_copy_paste = mods.platform;
-        #[cfg(not(target_os = "macos"))]
-        let primary_copy_paste = mods.control && mods.shift;
-
-        if primary_copy_paste {
+        if mods.platform && !mods.control {
             match key_name {
                 "c" => {
-                    if let Some(text) = self.selected_text() {
-                        if !text.is_empty() {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        }
-                    }
+                    self.copy_selection(cx);
                     return;
                 }
                 "v" => {
-                    if let Some(item) = cx.read_from_clipboard() {
-                        if let Some(text) = item.text() {
-                            let bracketed = self.terminal.modes().bracketed_paste;
-                            let bytes = encode_paste(&text, bracketed);
-                            self.scroll_to_bottom();
-                            self.write_pty(&bytes);
-                            cx.notify();
-                        }
-                    }
+                    self.paste_clipboard(cx);
                     return;
                 }
-                _ => {}
+                _ => return,
             }
         }
-        if command_shortcut {
-            // Other Cmd (macOS) / Ctrl+Shift (elsewhere) chords are reserved
-            // for the host application.
-            return;
+        #[cfg(not(target_os = "macos"))]
+        {
+            if mods.control && mods.shift {
+                match key_name {
+                    "c" => {
+                        self.copy_selection(cx);
+                        return;
+                    }
+                    "v" => {
+                        self.paste_clipboard(cx);
+                        return;
+                    }
+                    _ => return,
+                }
+            }
+            if mods.control && !mods.alt {
+                match key_name {
+                    "c" if self
+                        .selected_text()
+                        .map(|text| !text.is_empty())
+                        .unwrap_or(false) =>
+                    {
+                        self.copy_selection(cx);
+                        return;
+                    }
+                    "v" => {
+                        self.paste_clipboard(cx);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
         }
 
         let Some(key) = map_key(key_name, keystroke.key_char.as_deref()) else {
@@ -448,7 +631,7 @@ impl TerminalView {
         let was_scrolled = self.terminal.scroll_offset() != 0;
         let had_selection = self.selection.is_some();
         self.scroll_to_bottom();
-        self.selection = None;
+        self.clear_selection();
         self.write_pty(&bytes);
         // Do not force a repaint for plain typing: the PTY echo wakes us
         // through the normal output path. We only repaint when local view
@@ -465,44 +648,44 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.focus.focus(window, cx);
-        if let Some((col, row)) = self.cell_at(event.position) {
-            let end_col = (col + 1).min(self.terminal.cols());
-            let sel = Selection::normalized((col, row), (end_col, row));
-            self.selection = if (col, row) == (end_col, row) {
-                None
-            } else {
-                Some(sel)
-            };
-            self.selecting = self.selection.is_some();
+        if event.button != MouseButton::Left {
+            return;
+        }
+        if let Some(cell) = self.cell_at(event.position) {
+            let sel = self.selection_from_anchor(cell, cell);
+            self.selection_anchor = Some(cell);
+            self.selection = Some(sel);
+            self.selecting = true;
+            cx.notify();
+        } else {
+            self.clear_selection();
             cx.notify();
         }
+    }
+
+    fn on_right_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = event;
+        self.focus.focus(window, cx);
+        // Right click pastes the clipboard (classic console-host behaviour).
+        self.paste_clipboard(cx);
     }
 
     fn on_mouse_move(&mut self, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.selecting || event.pressed_button != Some(MouseButton::Left) {
             return;
         }
-        let Some((col, row)) = self.clamped_cell_at(event.position) else {
+        let Some(cell) = self.clamped_cell_at(event.position) else {
             return;
         };
-        let anchor = self
-            .selection
-            .map(|s| s.start)
-            .unwrap_or((col, row));
-        let target = (col, row);
-        // When dragging backwards, make the anchor inclusive by keeping the
-        // current cell under the pointer inside the selection.
-        let new_sel = if target >= anchor {
-            Selection {
-                start: anchor,
-                end: (target.0 + 1, target.1),
-            }
-        } else {
-            Selection {
-                start: target,
-                end: (anchor.0, anchor.1),
-            }
+        let Some(anchor) = self.selection_anchor else {
+            return;
         };
+        let new_sel = self.selection_from_anchor(anchor, cell);
         if self.selection != Some(new_sel) {
             self.selection = Some(new_sel);
             cx.notify();
@@ -512,8 +695,9 @@ impl TerminalView {
     fn on_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.selecting {
             self.selecting = false;
+            self.selection_anchor = None;
             if let Some(sel) = self.selection {
-                if sel.start == sel.end {
+                if sel.is_empty() {
                     self.selection = None;
                 }
             }
@@ -530,7 +714,7 @@ impl TerminalView {
         let lines = (self.scroll_accum / 3.0).trunc() as i32;
         if lines != 0 {
             self.scroll_accum -= lines as f32 * 3.0;
-            self.selection = None;
+            self.clear_selection();
             // A positive wheel delta scrolls up into history.
             self.terminal.scroll_lines(lines);
             cx.notify();
@@ -576,7 +760,7 @@ impl TerminalView {
             if let Some(session) = &self.session {
                 let _ = session.resize(cols.min(u16::MAX as usize) as u16, rows.min(u16::MAX as usize) as u16);
             }
-            self.selection = None;
+            self.clear_selection();
             self.needs_full_redraw = true;
         }
         self.grid_bounds = Some(Bounds {
