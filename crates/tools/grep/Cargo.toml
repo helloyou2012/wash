@@ -1,0 +1,22 @@
+[package]
+name = "wash-tool-grep"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wash implementation of grep(1)"
+
+[lib]
+name = "wash_tool_grep"
+path = "src/lib.rs"
+
+[[bin]]
+name = "grep"
+path = "src/main.rs"
+
+[dependencies]
+wash-uucore = { workspace = true }
+regex = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

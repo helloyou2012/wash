@@ -1,0 +1,21 @@
+[package]
+name = "wash-tool-which"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wash implementation of which(1)"
+
+[lib]
+name = "wash_tool_which"
+path = "src/lib.rs"
+
+[[bin]]
+name = "which"
+path = "src/main.rs"
+
+[dependencies]
+wash-uucore = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

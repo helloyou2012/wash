@@ -1,0 +1,65 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/wash-uucore",
+    "crates/wash-vt",
+    "crates/wash-pty",
+    "crates/wash-shell",
+    "crates/wash-ui",
+    "crates/wash",
+    "crates/tools/*",
+]
+default-members = [
+    "crates/wash-uucore",
+    "crates/wash-vt",
+    "crates/wash-pty",
+    "crates/wash-shell",
+    "crates/wash",
+    "crates/tools/*",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+wash-uucore = { path = "crates/wash-uucore" }
+wash-vt = { path = "crates/wash-vt" }
+wash-pty = { path = "crates/wash-pty" }
+wash-shell = { path = "crates/wash-shell" }
+wash-ui = { path = "crates/wash-ui" }
+
+bitflags = "2.13"
+base64 = "0.22"
+compact_str = "0.9"
+crossbeam-channel = "0.5"
+libc = "0.2"
+nix = { version = "0.32", default-features = false, features = ["term", "process", "signal", "fs", "ioctl"] }
+parking_lot = "0.12"
+regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode"] }
+tempfile = "3.27"
+unicode-width = "0.2"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[profile.dev]
+debug = 1
+

@@ -1,0 +1,40 @@
+# Build output
+/target/
+/dist/
+
+# Cargo local overrides / credentials
+.cargo/
+**/*.rs.bk
+
+# Windows build artifacts
+*.pdb
+*.dll
+*.lib
+*.exp
+*.ilk
+*.exe
+
+# Release packages
+*.zip
+*.zip.sha256
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors and IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local environment / secrets
+.env
+.env.*

@@ -1,0 +1,14 @@
+[package]
+name = "wash-vt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Terminal state machine for wash: ANSI/VT parser, cell grid, scrollback, dirty tracking and input encoding"
+
+[dependencies]
+base64 = { workspace = true }
+bitflags = { workspace = true }
+compact_str = { workspace = true }
+unicode-width = { workspace = true }
+vte = { version = "0.15", default-features = false }

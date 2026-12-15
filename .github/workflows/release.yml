@@ -1,0 +1,121 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build & package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          # GitHub-hosted Windows 11 ARM64 runner. If your repository cannot use
+          # it, replace `runner` with `windows-latest` and keep `target` as
+          # aarch64-pc-windows-msvc to cross-compile from the x64 runner (the
+          # image ships the ARM64 MSVC linker).
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-${{ matrix.arch }}
+          key: ${{ matrix.target }}
+
+      - name: Build wash (GPUI terminal + shell engine + in-process tools)
+        run: cargo build --locked --release --target ${{ matrix.target }} -p wash --features ui
+
+      - name: Build standalone tool binaries
+        run: >
+          cargo build --locked --release --target ${{ matrix.target }}
+          --workspace --exclude wash-ui --exclude wash
+
+      - name: Assemble package
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = "wash-windows-$env:ARCH"
+          $stage = "dist/$pkg"
+          $bin = "target/$env:TARGET/release"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          Copy-Item "$bin/wash.exe" "$stage/wash.exe"
+          Copy-Item 'README.md' "$stage/README.md"
+          Copy-Item 'docs' "$stage/docs" -Recurse
+
+          $tools = @(
+            'echo','printf','cat','cp','mv','rm','mkdir','touch','ls',
+            'grep','sed','awk','cut','sort','uniq','wc','tr','head','tail',
+            'ps','kill','sleep','env','which'
+          )
+          foreach ($tool in $tools) {
+            $exe = "$bin/$tool.exe"
+            if (-not (Test-Path $exe)) { throw "Missing tool binary: $exe" }
+            Copy-Item $exe "$stage/$tool.exe"
+          }
+
+          $zip = "dist/$pkg.zip"
+          if (Test-Path $zip) { Remove-Item $zip }
+          Compress-Archive -Path $stage -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $pkg.zip" | Out-File -Encoding ascii "dist/$pkg.zip.sha256"
+          Get-Content "dist/$pkg.zip.sha256"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wash-windows-${{ matrix.arch }}
+          path: |
+            dist/wash-windows-${{ matrix.arch }}.zip
+            dist/wash-windows-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wash-windows-*
+          path: dist
+          merge-multiple: true
+
+      - name: List release files
+        run: ls -la dist
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/wash-windows-*.zip
+            dist/wash-windows-*.zip.sha256
+          generate_release_notes: true
+          fail_on_unmatched_files: true

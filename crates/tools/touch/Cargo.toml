@@ -1,0 +1,21 @@
+[package]
+name = "wash-tool-touch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wash implementation of touch(1)"
+
+[lib]
+name = "wash_tool_touch"
+path = "src/lib.rs"
+
+[[bin]]
+name = "touch"
+path = "src/main.rs"
+
+[dependencies]
+wash-uucore = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-test:
+    name: Build & test (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-${{ matrix.arch }}
+          key: ${{ matrix.target }}
+
+      - name: Type-check every test target
+        run: cargo check --locked --tests --target ${{ matrix.target }} --workspace --exclude wash-ui
+
+      - name: Run portable unit and property tests
+        run: >
+          cargo test --locked --target ${{ matrix.target }}
+          -p wash-uucore -p wash-vt -p wash-shell
+          -p wash-tool-echo -p wash-tool-printf -p wash-tool-cat
+          -p wash-tool-cut -p wash-tool-head -p wash-tool-tail
+          -p wash-tool-wc -p wash-tool-tr -p wash-tool-sort
+          -p wash-tool-uniq -p wash-tool-sleep
+
+      - name: Build the GPUI terminal and wash binary
+        run: cargo build --locked --release --target ${{ matrix.target }} -p wash --features ui
+
+      - name: Build standalone tool binaries
+        run: >
+          cargo build --locked --release --target ${{ matrix.target }}
+          --workspace --exclude wash-ui --exclude wash

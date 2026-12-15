@@ -1,0 +1,65 @@
+[package]
+name = "wash-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Bash-compatible shell language engine: lexer, parser, expansion, executor and builtins"
+
+[dependencies]
+wash-uucore = { workspace = true }
+libc = { workspace = true }
+regex = { workspace = true }
+
+# Optional tool crates used by the `inprocess-tools` builtin bridge.
+wash-tool-cat = { path = "../tools/cat", optional = true }
+wash-tool-cp = { path = "../tools/cp", optional = true }
+wash-tool-mv = { path = "../tools/mv", optional = true }
+wash-tool-rm = { path = "../tools/rm", optional = true }
+wash-tool-mkdir = { path = "../tools/mkdir", optional = true }
+wash-tool-touch = { path = "../tools/touch", optional = true }
+wash-tool-ls = { path = "../tools/ls", optional = true }
+wash-tool-grep = { path = "../tools/grep", optional = true }
+wash-tool-sed = { path = "../tools/sed", optional = true }
+wash-tool-awk = { path = "../tools/awk", optional = true }
+wash-tool-cut = { path = "../tools/cut", optional = true }
+wash-tool-sort = { path = "../tools/sort", optional = true }
+wash-tool-uniq = { path = "../tools/uniq", optional = true }
+wash-tool-wc = { path = "../tools/wc", optional = true }
+wash-tool-tr = { path = "../tools/tr", optional = true }
+wash-tool-head = { path = "../tools/head", optional = true }
+wash-tool-tail = { path = "../tools/tail", optional = true }
+wash-tool-env = { path = "../tools/env", optional = true }
+wash-tool-which = { path = "../tools/which", optional = true }
+wash-tool-sleep = { path = "../tools/sleep", optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[features]
+default = []
+# In-process execution of the bundled wash tools as shell builtins. The
+# feature is opt-in; when disabled, tool names are resolved as external
+# commands through PATH.
+inprocess-tools = [
+    "dep:wash-tool-cat",
+    "dep:wash-tool-cp",
+    "dep:wash-tool-mv",
+    "dep:wash-tool-rm",
+    "dep:wash-tool-mkdir",
+    "dep:wash-tool-touch",
+    "dep:wash-tool-ls",
+    "dep:wash-tool-grep",
+    "dep:wash-tool-sed",
+    "dep:wash-tool-awk",
+    "dep:wash-tool-cut",
+    "dep:wash-tool-sort",
+    "dep:wash-tool-uniq",
+    "dep:wash-tool-wc",
+    "dep:wash-tool-tr",
+    "dep:wash-tool-head",
+    "dep:wash-tool-tail",
+    "dep:wash-tool-env",
+    "dep:wash-tool-which",
+    "dep:wash-tool-sleep",
+]

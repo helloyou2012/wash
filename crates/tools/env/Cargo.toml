@@ -1,0 +1,24 @@
+[package]
+name = "wash-tool-env"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wash implementation of env(1)"
+
+[lib]
+name = "wash_tool_env"
+path = "src/lib.rs"
+
+[[bin]]
+name = "env"
+path = "src/main.rs"
+
+[dependencies]
+wash-uucore = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

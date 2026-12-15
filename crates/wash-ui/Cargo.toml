@@ -1,0 +1,15 @@
+[package]
+name = "wash-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "GPUI (0.3, pre-1.0) terminal frontend for wash"
+
+[dependencies]
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["runtime_shaders"] }
+wash-vt = { workspace = true }
+wash-pty = { workspace = true }
+crossbeam-channel = { workspace = true }
+flume = "0.12"

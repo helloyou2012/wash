@@ -1,0 +1,28 @@
+[package]
+name = "wash"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wash — a Bash-compatible shell, Unix toolset and GPU terminal"
+
+[[bin]]
+name = "wash"
+path = "src/main.rs"
+
+[features]
+default = ["inprocess-tools"]
+ui = ["dep:wash-ui"]
+# In-process builtin dispatch for tool-overlapping commands (see wash-shell).
+inprocess-tools = ["wash-shell/inprocess-tools"]
+
+[dependencies]
+wash-shell = { workspace = true }
+wash-uucore = { workspace = true }
+wash-ui = { workspace = true, optional = true }
+
+[dev-dependencies]
+wash-vt = { workspace = true }
+wash-pty = { workspace = true }
+crossbeam-channel = { workspace = true }
+tempfile = { workspace = true }
