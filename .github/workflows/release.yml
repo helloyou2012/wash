@@ -110,22 +110,28 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Install NSIS
-        shell: pwsh
-        run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis -y --no-progress
-            $nsis = "${env:ProgramFiles(x86)}\NSIS"
-            if (Test-Path $nsis) { $env:PATH = "$nsis;$env:PATH" }
-          }
-          makensis /VERSION
-
       - name: Build setup executables
         shell: pwsh
         env:
           VERSION_REF: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
+
+          # Locate NSIS (preinstalled on windows-latest in most images; install
+          # via Chocolatey otherwise). Everything happens in one step so a
+          # PATH update from an installation is visible to makensis below.
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) {
+            $candidate = Join-Path "${env:ProgramFiles(x86)}" 'NSIS\makensis.exe'
+            if (-not (Test-Path $candidate)) {
+              Write-Host 'NSIS not found; installing via Chocolatey...'
+              choco install nsis -y --no-progress
+            }
+            if (Test-Path $candidate) { $makensis = $candidate } else { $makensis = 'makensis' }
+          }
+          & $makensis /VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'makensis is not runnable' }
+
           $version = $env:VERSION_REF -replace '^v', ''
           if ($version -notmatch '^\d+\.\d+\.\d+') { $version = '0.1.0' }
           $script = (Resolve-Path 'packaging/installer.nsi').Path
@@ -140,7 +146,8 @@ jobs:
             Expand-Archive -Path $zip -DestinationPath $expand -Force
             Move-Item (Join-Path $expand "wash-windows-$arch") $stage
             $out = Join-Path $root "dist/wash-windows-$arch-setup.exe"
-            & makensis "/V2" "/DAPP_VERSION=$version" "/DAPP_ARCH=$arch" "/DSTAGE_DIR=$stage" "/DOUTFILE=$out" $script
+            Write-Host "Building $out with $makensis"
+            & $makensis /V2 "/DAPP_VERSION=$version" "/DAPP_ARCH=$arch" "/DSTAGE_DIR=$stage" "/DOUTFILE=$out" $script
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path $out)) { throw "NSIS failed for $arch" }
             $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
             "$hash  wash-windows-$arch-setup.exe" | Out-File -Encoding ascii "$out.sha256"
