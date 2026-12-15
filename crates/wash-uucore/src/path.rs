@@ -534,54 +534,89 @@ mod tests {
         let bin2 = dir.path().join("bin2");
         fs.create_dir_all(&bin1).unwrap();
         fs.create_dir_all(&bin2).unwrap();
-        let f1 = bin1.join("tool");
-        let f2 = bin2.join("tool");
-        let plain = bin2.join("data");
+
+        // Windows resolves executables through PATHEXT, so the fixture uses an
+        // .EXE suffix there; Unix uses a bare file with the execute bit set.
+        let exe_name = if cfg!(windows) { "tool.EXE" } else { "tool" };
+        let f1 = bin1.join(exe_name);
+        let f2 = bin2.join(exe_name);
         std::fs::write(&f1, "#!/bin/sh\n").unwrap();
         std::fs::write(&f2, "#!/bin/sh\n").unwrap();
-        std::fs::write(&plain, "x").unwrap();
         #[cfg(unix)]
         {
+            let plain = bin2.join("data");
+            std::fs::write(&plain, "x").unwrap();
             fs.set_permissions(&f1, 0o755).unwrap();
             fs.set_permissions(&f2, 0o755).unwrap();
             fs.set_permissions(&plain, 0o644).unwrap();
+            let sep = ':';
+            let path_var = std::ffi::OsString::from(format!(
+                "{}{}{}",
+                bin1.display(),
+                sep,
+                bin2.display()
+            ));
+            let found = find_in_path(
+                std::ffi::OsStr::new("tool"),
+                Some(&path_var),
+                None,
+                dir.path(),
+                &fs,
+            );
+            assert_eq!(found, Some(f1.clone()));
+            assert_eq!(
+                find_in_path(
+                    std::ffi::OsStr::new("data"),
+                    Some(&path_var),
+                    None,
+                    dir.path(),
+                    &fs
+                ),
+                None
+            );
+            assert_eq!(
+                find_in_path(
+                    std::ffi::OsStr::new("missing"),
+                    Some(&path_var),
+                    None,
+                    dir.path(),
+                    &fs
+                ),
+                None
+            );
         }
-        let path_var = std::ffi::OsString::from(format!(
-            "{}:{}",
-            bin1.display(),
-            bin2.display()
-        ));
-        let found = find_in_path(
-            std::ffi::OsStr::new("tool"),
-            Some(&path_var),
-            None,
-            dir.path(),
-            &fs,
-        );
-        assert_eq!(found, Some(f1.clone()));
-        #[cfg(unix)]
-        assert_eq!(
-            find_in_path(
-                std::ffi::OsStr::new("data"),
+        #[cfg(windows)]
+        {
+            let sep = ';';
+            let path_var = std::ffi::OsString::from(format!(
+                "{}{}{}",
+                bin1.display(),
+                sep,
+                bin2.display()
+            ));
+            // No extension in the request: PATHEXT (.EXE) is appended.
+            let found = find_in_path(
+                std::ffi::OsStr::new("tool"),
                 Some(&path_var),
                 None,
                 dir.path(),
-                &fs
-            ),
-            None
-        );
-        assert_eq!(
-            find_in_path(
-                std::ffi::OsStr::new("missing"),
-                Some(&path_var),
-                None,
-                dir.path(),
-                &fs
-            ),
-            None
-        );
-        // Program with a separator resolves relative to cwd.
-        let rel = Path::new("bin2/tool");
+                &fs,
+            );
+            assert_eq!(found, Some(f1.clone()));
+            assert_eq!(
+                find_in_path(
+                    std::ffi::OsStr::new("missing"),
+                    Some(&path_var),
+                    None,
+                    dir.path(),
+                    &fs
+                ),
+                None
+            );
+        }
+        // Program with a path separator resolves relative to cwd (no PATH
+        // lookup, so the exact file name is required).
+        let rel = Path::new("bin2").join(exe_name);
         assert_eq!(
             find_in_path(rel.as_os_str(), None, None, dir.path(), &fs),
             Some(f2)
