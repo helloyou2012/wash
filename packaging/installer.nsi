@@ -44,8 +44,12 @@ ShowUninstDetails show
 
 Section "wash ${APP_ARCH} (required)" SecInstall
   SectionIn RO
+  ; Change the compiler's working directory to the staged payload and use a
+  ; relative wildcard: this avoids mixed separator / wildcard handling
+  ; differences between Windows and POSIX makensis.
+  !cd "${STAGE_DIR}"
   SetOutPath "$INSTDIR"
-  File /r "${STAGE_DIR}/*"
+  File /r *
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKCU "Software\wash" "InstallDir" "$INSTDIR"
